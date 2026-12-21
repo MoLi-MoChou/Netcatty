@@ -104,12 +104,16 @@ const {
   applySshProtocolClientPreference,
   collectJmsDeepLinkUrls,
   collectSshDeepLinkQueueItems,
+  collectXshellSessionPaths,
   getSshDeepLinkRendererReadyTimeoutMs,
   redactPuttyCommandLinePasswords,
   redactSecureCrtCommandLinePasswords,
   isJmsDeepLinkUrl,
   isSshDeepLinkUrl,
   isTelnetDeepLinkUrl,
+  isXshellSessionPath,
+  parseXshellSessionFile,
+  reportInvalidXshellSessionFile,
   readJmsDeepLinkEnabledPreference,
   readSshDeepLinkEnabledPreference,
   shouldDeliverJmsDeepLink,
@@ -1293,6 +1297,18 @@ if (!gotLock) {
 
   app.on("open-file", (event, filePath) => {
     event.preventDefault();
+    if (isXshellSessionPath(filePath)) {
+      const parsed = parseXshellSessionFile(filePath);
+      if (parsed?.url) {
+        queueSshDeepLink(parsed.url, { viaCommandLine: true, tabName: parsed.tabName });
+        return;
+      }
+      reportInvalidXshellSessionFile(filePath, {
+        dialog: typeof electronModule !== "undefined" ? electronModule?.dialog : undefined,
+        logWarn: console.warn,
+      });
+      return;
+    }
     queueOpenTerminalPath(filePath);
   });
 
@@ -1305,11 +1321,13 @@ if (!gotLock) {
       ? additionalData.rawLaunchArgv
       : null;
     const secondInstanceArgv = rawLaunchArgv ? [argv[0], ...rawLaunchArgv] : argv;
+    const baseDirectory = typeof workingDirectory === "string" ? workingDirectory : undefined;
     const jmsDeepLinkUrls = collectJmsDeepLinkUrls(secondInstanceArgv);
     // Scheme URLs follow the ssh:// protocol-client preference; PuTTY-style
-    // CLI args from a bastion/PAM launch always queue (viaCommandLine).
+    // CLI args and .xsh session files always queue (viaCommandLine).
     const deepLinkQueueItems = collectSshDeepLinkQueueItems(secondInstanceArgv, {
       includeSchemeUrls: sshDeepLinkEnabled,
+      baseDirectory,
     });
     redactSecureCrtCommandLinePasswords(secondInstanceArgv);
     redactPuttyCommandLinePasswords(secondInstanceArgv);
@@ -1338,8 +1356,17 @@ if (!gotLock) {
       });
       return;
     }
+    const invalidXshellPaths = collectXshellSessionPaths(secondInstanceArgv);
+    if (invalidXshellPaths.length > 0) {
+      reportInvalidXshellSessionFile(invalidXshellPaths[0], {
+        allPaths: invalidXshellPaths,
+        dialog: typeof electronModule !== "undefined" ? electronModule?.dialog : undefined,
+        logWarn: console.warn,
+      });
+      focusMainWindow();
+      return;
+    }
     if (hasOpenTerminalLaunchArgs(secondInstanceArgv)) {
-      const baseDirectory = typeof workingDirectory === "string" ? workingDirectory : undefined;
       const openTerminalPaths = resolveOpenTerminalRequestsFromArgs(secondInstanceArgv, { baseDirectory });
       if (openTerminalPaths.length > 0) {
         queueResolvedOpenTerminalPaths(openTerminalPaths);
@@ -1587,6 +1614,20 @@ if (!gotLock) {
       }
       await drainColdStartLaunchIntents();
       notifyColdStartIntentsSettled(win);
+      if (
+        initialDeepLinkQueueItems.ssh.length === 0
+        && initialDeepLinkQueueItems.telnet.length === 0
+        && collectJmsDeepLinkUrls(process.argv).length === 0
+      ) {
+        const initialInvalidXshellPaths = collectXshellSessionPaths(process.argv);
+        if (initialInvalidXshellPaths.length > 0) {
+          reportInvalidXshellSessionFile(initialInvalidXshellPaths[0], {
+            allPaths: initialInvalidXshellPaths,
+            dialog: typeof electronModule !== "undefined" ? electronModule?.dialog : undefined,
+            logWarn: console.warn,
+          });
+        }
+      }
 
       // Trigger auto-update check 5 s after window creation.
       // startAutoCheck() is a no-op on unsupported platforms (for example Linux
