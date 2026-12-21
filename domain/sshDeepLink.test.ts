@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { applyGroupDefaults } from "./groupConfig";
 import type { Host } from "./models";
 import { resolveHostAutofillPassword } from "./sshAuth";
 import { sanitizeHost } from "./host";
@@ -343,4 +344,84 @@ test("deep links derived from saved hosts preserve explicit input choices", () =
     assert.equal(buildSshDeepLinkConnectionHost(saved).sshInputCompatibility, sshInputCompatibility);
     assert.equal(buildSshDeepLinkEphemeralHostFromSaved(saved, target, { id: "copy", now: 1 }).sshInputCompatibility, sshInputCompatibility);
   }
+});
+
+test("loopback ssh deep links enable legacy algorithms for bastion tunnels", () => {
+  const draft = buildSshDeepLinkHostDraft(
+    parseSshDeepLink("ssh://root@127.0.0.1:60609")!,
+    { id: "bastion-id", now: 123 },
+  );
+  assert.equal(draft.legacyAlgorithms, true);
+
+  const ipv6Draft = buildSshDeepLinkHostDraft(
+    parseSshDeepLink("ssh://root@[::1]:60609")!,
+    { id: "bastion-v6-id", now: 123 },
+  );
+  assert.equal(ipv6Draft.legacyAlgorithms, true);
+
+  const remote = buildSshDeepLinkHostDraft(
+    parseSshDeepLink("ssh://alice@example.com:2200")!,
+    { id: "remote-id", now: 123 },
+  );
+  assert.equal(remote.legacyAlgorithms, undefined);
+
+  const defaultSavedLoopback = buildSshDeepLinkConnectionHost(
+    host({ hostname: "localhost" }),
+  );
+  assert.equal(defaultSavedLoopback.legacyAlgorithms, true);
+
+  const explicitDisabledLoopback = buildSshDeepLinkConnectionHost(
+    host({ hostname: "localhost", legacyAlgorithms: false }),
+  );
+  assert.equal(explicitDisabledLoopback.legacyAlgorithms, false);
+
+  const rawGroupedLoopback = host({
+    id: "grouped-loopback",
+    label: "Local Tunnel",
+    hostname: "127.0.0.1",
+    group: "strict-group",
+    legacyAlgorithms: undefined,
+  });
+  const matchedEffectiveDisabled = applyGroupDefaults(rawGroupedLoopback, {
+    legacyAlgorithms: false,
+  });
+  const groupDisabledConnection = buildSshDeepLinkConnectionHost(rawGroupedLoopback, {
+    effectiveLegacyAlgorithms: matchedEffectiveDisabled.legacyAlgorithms,
+  });
+  assert.equal(groupDisabledConnection.legacyAlgorithms, false);
+  assert.equal(groupDisabledConnection.group, "strict-group");
+  assert.equal(groupDisabledConnection.label, "Local Tunnel");
+  assert.equal(
+    applyGroupDefaults(groupDisabledConnection, { legacyAlgorithms: false }).legacyAlgorithms,
+    false,
+  );
+
+  const hostOverridesGroupDisabled = host({
+    hostname: "127.0.0.1",
+    group: "strict-group",
+    legacyAlgorithms: true,
+  });
+  const matchedEffectiveHostOverride = applyGroupDefaults(hostOverridesGroupDisabled, {
+    legacyAlgorithms: false,
+  });
+  assert.equal(
+    buildSshDeepLinkConnectionHost(hostOverridesGroupDisabled, {
+      effectiveLegacyAlgorithms: matchedEffectiveHostOverride.legacyAlgorithms,
+    }).legacyAlgorithms,
+    true,
+  );
+
+  const ephemeralDefaultLoopback = buildSshDeepLinkEphemeralHostFromSaved(
+    host({ hostname: "127.0.0.1" }),
+    parseSshDeepLink("ssh://root:secret@127.0.0.1:60609")!,
+    { id: "ephemeral-default-id", now: 123 },
+  );
+  assert.equal(ephemeralDefaultLoopback.legacyAlgorithms, true);
+
+  const ephemeralExplicitDisabled = buildSshDeepLinkEphemeralHostFromSaved(
+    host({ hostname: "127.0.0.1", legacyAlgorithms: false }),
+    parseSshDeepLink("ssh://root:secret@127.0.0.1:60609")!,
+    { id: "ephemeral-disabled-id", now: 123 },
+  );
+  assert.equal(ephemeralExplicitDisabled.legacyAlgorithms, false);
 });

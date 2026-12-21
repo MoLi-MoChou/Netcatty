@@ -8,6 +8,10 @@ import {
 } from "./legacyAlgorithms.ts";
 import { normalizeTerminalSettings } from "./models/terminal.ts";
 import type { Host } from "./models.ts";
+import {
+  buildSshDeepLinkEphemeralHost,
+  parseSshDeepLink,
+} from "./sshDeepLink.ts";
 
 const host = (overrides: Partial<Host> = {}): Host => ({
   id: "host-1",
@@ -134,4 +138,36 @@ test("temporary telnet connections do not receive the SSH legacy algorithm flag"
   });
 
   assert.equal(prepareConnectionHost(telnet, true), telnet);
+});
+
+test("prepareConnectionHost preserves explicit legacyAlgorithms on loopback ssh deep-link ephemeral hosts", () => {
+  const loopbackEphemeral = buildSshDeepLinkEphemeralHost(
+    parseSshDeepLink("ssh://root:secret@127.0.0.1:60609")!,
+    { id: "ephemeral-loopback", now: 123 },
+  );
+  assert.equal(
+    prepareConnectionHost(loopbackEphemeral, {
+      temporaryConnectionsAllowLegacyAlgorithms: false,
+    }).legacyAlgorithms,
+    true,
+  );
+  assert.equal(
+    prepareConnectionHost(loopbackEphemeral, {
+      temporaryConnectionsAllowLegacyAlgorithms: false,
+      temporaryConnectionsNetworkDeviceMode: true,
+    }).legacyAlgorithms,
+    true,
+  );
+  assert.equal(prepareConnectionHost(loopbackEphemeral, false).legacyAlgorithms, true);
+
+  const remoteEphemeral = buildSshDeepLinkEphemeralHost(
+    parseSshDeepLink("ssh://root:secret@example.com:2200")!,
+    { id: "ephemeral-remote", now: 123 },
+  );
+  assert.equal(
+    prepareConnectionHost(remoteEphemeral, {
+      temporaryConnectionsAllowLegacyAlgorithms: false,
+    }).legacyAlgorithms,
+    undefined,
+  );
 });

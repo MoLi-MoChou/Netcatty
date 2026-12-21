@@ -79,7 +79,9 @@ export function temporaryConnectionPrepareOptions(
 /**
  * Stamp temporary-connection defaults onto unsaved temporary SSH hosts.
  * Saved hosts, and ephemeral clones of saved hosts, are returned unchanged so
- * their own values (including a later group default) still apply.
+ * their own values (including a later group default) still apply. Temporary
+ * SSH hosts that already explicitly opted into legacyAlgorithms (for example
+ * loopback bastion deep links) also keep `true`.
  *
  * A boolean second argument is the legacy-algorithm opt-in, matching callers
  * from before network device mode existed.
@@ -90,10 +92,12 @@ export function prepareConnectionHost<T extends Host>(
 ): T {
   if (!isTemporarySshHost(host)) return host;
   const resolved = readPrepareConnectionHostOptions(options);
-  const legacyAlgorithms = resolveConnectionLegacyAlgorithms({
-    hasSavedHost: false,
-    temporaryConnectionsAllowLegacyAlgorithms: resolved.temporaryConnectionsAllowLegacyAlgorithms,
-  });
+  const legacyAlgorithms = host.legacyAlgorithms === true
+    ? true
+    : resolveConnectionLegacyAlgorithms({
+        hasSavedHost: false,
+        temporaryConnectionsAllowLegacyAlgorithms: resolved.temporaryConnectionsAllowLegacyAlgorithms,
+      });
   const legacyUnchanged = (host.legacyAlgorithms === true) === legacyAlgorithms;
   // Mosh and ET are stored as SSH plus a transport flag. Network device mode
   // is a plain-SSH CLI behavior; stamping it onto those hosts makes later

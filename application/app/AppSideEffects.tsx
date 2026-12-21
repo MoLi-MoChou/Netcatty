@@ -1729,7 +1729,12 @@ export function AppSideEffects() {
 
     if (matchedEffectiveHost) {
       const originalHost = hosts.find((host) => host.id === matchedEffectiveHost.id) ?? matchedEffectiveHost;
-      handleConnectToHostWithTabName(buildSshDeepLinkConnectionHost(originalHost), tabName);
+      handleConnectToHostWithTabName(
+        buildSshDeepLinkConnectionHost(originalHost, {
+          effectiveLegacyAlgorithms: matchedEffectiveHost.legacyAlgorithms,
+        }),
+        tabName,
+      );
       return;
     }
 
