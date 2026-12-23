@@ -245,6 +245,7 @@ function redactSecureCrtCommandLinePasswords(argv) {
 }
 
 module.exports = {
+  SECURECRT_VALUE_FLAGS: VALUE_FLAGS,
   parseSecureCrtCommandLine,
   parseSecureCrtCommandLineTokens,
   redactSecureCrtCommandLinePasswords,

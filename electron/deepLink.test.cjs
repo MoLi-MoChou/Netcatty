@@ -802,3 +802,172 @@ test("collectSshDeepLinkQueueItems opens Xshell .xsh session files with tabName 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("collectSshDeepLinkQueueItems opens SecureCRT INI and batch XML session files with tabName and baseDirectory", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcatty-deeplink-scrt-"));
+  const iniName = "bastion.ini";
+  const iniFile = path.join(dir, iniName);
+  const xmlName = "SCRTConfig.xml";
+  const xmlFile = path.join(dir, xmlName);
+  const plainIni = path.join(dir, "ordinary.ini");
+  const plainXml = path.join(dir, "pom.xml");
+
+  fs.writeFileSync(iniFile, [
+    'S:"Hostname"=10.0.0.8',
+    'S:"Username"=alice',
+    'S:"Protocol Name"=SSH2',
+    'D:"[SSH2] Port"=000008ae',
+    'S:"Password V2"=encrypted-secret',
+  ].join("\n"), "utf8");
+
+  fs.writeFileSync(xmlFile, [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    "<VanDyke>",
+    '  <key name="Sessions">',
+    '    <key name="Gateway">',
+    '      <string name="Protocol Name">SSH2</string>',
+    '      <string name="Hostname">gateway.example.com</string>',
+    '      <dword name="[SSH2] Port">2202</dword>',
+    '      <string name="Username">deploy</string>',
+    "    </key>",
+    '    <key name="Desktop">',
+    '      <string name="Protocol Name">RDP</string>',
+    '      <string name="Hostname">desktop.example.com</string>',
+    '      <dword name="Port">3389</dword>',
+    "    </key>",
+    '    <key name="Router">',
+    '      <string name="Protocol Name">Telnet</string>',
+    '      <string name="Hostname">router.example.com</string>',
+    '      <dword name="Port">23</dword>',
+    '      <string name="Username">admin</string>',
+    "    </key>",
+    "  </key>",
+    "</VanDyke>",
+  ].join("\n"), "utf8");
+
+  fs.writeFileSync(plainIni, "[General]\nTheme=dark\n", "utf8");
+  fs.writeFileSync(plainXml, "<project><modelVersion>4.0.0</modelVersion></project>\n", "utf8");
+
+  try {
+    assert.deepEqual(
+      collectPuttyStyleDeepLinkUrls(["Netcatty.exe", iniFile]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", iniName], {
+        includeSchemeUrls: false,
+        baseDirectory: dir,
+      }),
+      {
+        ssh: [{
+          rawUrl: "ssh://alice@10.0.0.8:2222",
+          viaCommandLine: true,
+          tabName: "bastion",
+        }],
+        telnet: [],
+      },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", xmlName], {
+        includeSchemeUrls: false,
+        baseDirectory: dir,
+      }),
+      {
+        ssh: [{
+          rawUrl: "ssh://deploy@gateway.example.com:2202",
+          viaCommandLine: true,
+          tabName: "Gateway",
+        }],
+        telnet: [{
+          rawUrl: "telnet://admin@router.example.com:23",
+          viaCommandLine: true,
+          tabName: "Router",
+        }],
+      },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", plainIni, plainXml], {
+        includeSchemeUrls: true,
+        baseDirectory: dir,
+      }),
+      { ssh: [], telnet: [] },
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("collectSshDeepLinkQueueItems keeps PuTTY/SecureCRT CLI and --open-terminal-path isolated from .ini/.xml session files", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcatty-deeplink-scrt-cli-"));
+  const iniFile = path.join(dir, "bastion.ini");
+  const xmlFile = path.join(dir, "export.xml");
+
+  fs.writeFileSync(iniFile, 'S:"Hostname"=192.0.2.99\nS:"Protocol Name"=SSH2\n', "utf8");
+  fs.writeFileSync(xmlFile, '<VanDyke><key name="S"><string name="Protocol Name">SSH2</string><string name="Hostname">192.0.2.98</string></key></VanDyke>\n', "utf8");
+
+  try {
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "-ssh", "alice@10.0.0.8", "-sessionlog", iniFile]),
+      { ssh: [{ rawUrl: "ssh://alice@10.0.0.8", viaCommandLine: true }], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "/SSH2", "/L", "alice", "/LOG", xmlFile, "10.0.0.8"]),
+      { ssh: [{ rawUrl: "ssh://alice@10.0.0.8", viaCommandLine: true }], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "-ssh", "-P", "99999", "-sessionlog", iniFile, "10.0.0.8"]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "/SSH2", "/P", "99999", "/LOG", xmlFile, "10.0.0.8"]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "/F", iniFile]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "/SCRIPT", iniFile]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "/SERIAL", "/F", iniFile]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "/RLOGIN", xmlFile]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "-serial", iniFile]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "--open-terminal-path", iniFile]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "--open-terminal-path", "--open-terminal-shell", iniFile]),
+      { ssh: [], telnet: [] },
+    );
+    assert.deepEqual(
+      collectSshDeepLinkQueueItems(["Netcatty.exe", "/T", iniFile]),
+      {
+        ssh: [{
+          rawUrl: "ssh://192.0.2.99:22",
+          viaCommandLine: true,
+          tabName: "bastion",
+        }],
+        telnet: [],
+      },
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

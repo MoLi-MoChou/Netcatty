@@ -16,6 +16,15 @@ const {
   parseXshellSessionFile,
   reportInvalidXshellSessionFile,
 } = require("./xshellSessionFile.cjs");
+const {
+  collectSecureCrtSessionDeepLinkIntents,
+  collectSecureCrtSessionDeepLinkUrls,
+  collectSecureCrtSessionDeepLinks,
+  collectSecureCrtSessionPaths,
+  hasCliLaunchSignal,
+  isSecureCrtSessionPathCandidate,
+  parseSecureCrtSessionFile,
+} = require("./secureCrtSessionFile.cjs");
 
 const SSH_DEEP_LINK_CHANNEL = "netcatty:deepLink:ssh";
 const TELNET_DEEP_LINK_CHANNEL = "netcatty:deepLink:telnet";
@@ -141,20 +150,42 @@ function collectSshDeepLinkQueueItems(argv, { includeSchemeUrls = true, baseDire
   }
 
   const puttyStyleDeepLinks = collectPuttyStyleDeepLinkIntents(argv);
-  puttyStyleDeepLinks.ssh.forEach((intent) => {
-    queueItems.ssh.push({
-      rawUrl: intent.rawUrl,
-      viaCommandLine: true,
-      ...(intent.tabName ? { tabName: intent.tabName } : {}),
+  if (puttyStyleDeepLinks.ssh.length > 0 || puttyStyleDeepLinks.telnet.length > 0) {
+    puttyStyleDeepLinks.ssh.forEach((intent) => {
+      queueItems.ssh.push({
+        rawUrl: intent.rawUrl,
+        viaCommandLine: true,
+        ...(intent.tabName ? { tabName: intent.tabName } : {}),
+      });
     });
-  });
-  puttyStyleDeepLinks.telnet.forEach((intent) => {
-    queueItems.telnet.push({
-      rawUrl: intent.rawUrl,
-      viaCommandLine: true,
-      ...(intent.tabName ? { tabName: intent.tabName } : {}),
+    puttyStyleDeepLinks.telnet.forEach((intent) => {
+      queueItems.telnet.push({
+        rawUrl: intent.rawUrl,
+        viaCommandLine: true,
+        ...(intent.tabName ? { tabName: intent.tabName } : {}),
+      });
     });
-  });
+    return queueItems;
+  }
+
+  if (!hasCliLaunchSignal(argv)) {
+    const secureCrtIntents = collectSecureCrtSessionDeepLinkIntents(argv, { baseDirectory });
+    secureCrtIntents.ssh.forEach((intent) => {
+      queueItems.ssh.push({
+        rawUrl: intent.rawUrl,
+        viaCommandLine: true,
+        ...(intent.tabName ? { tabName: intent.tabName } : {}),
+      });
+    });
+    secureCrtIntents.telnet.forEach((intent) => {
+      queueItems.telnet.push({
+        rawUrl: intent.rawUrl,
+        viaCommandLine: true,
+        ...(intent.tabName ? { tabName: intent.tabName } : {}),
+      });
+    });
+  }
+
   return queueItems;
 }
 
@@ -503,15 +534,21 @@ module.exports = {
   collectSshDeepLinkQueueItems,
   collectSshDeepLinkUrls,
   collectTelnetDeepLinkUrls,
+  collectSecureCrtSessionDeepLinkIntents,
+  collectSecureCrtSessionDeepLinkUrls,
+  collectSecureCrtSessionDeepLinks,
+  collectSecureCrtSessionPaths,
   collectXshellSessionDeepLinkIntents,
   collectXshellSessionDeepLinkUrls,
   collectXshellSessionPaths,
   redactPuttyCommandLinePasswords,
   redactSecureCrtCommandLinePasswords,
   isJmsDeepLinkUrl,
+  isSecureCrtSessionPathCandidate,
   isSshDeepLinkUrl,
   isTelnetDeepLinkUrl,
   isXshellSessionPath,
+  parseSecureCrtSessionFile,
   parseXshellSessionFile,
   reportInvalidXshellSessionFile,
   readJmsDeepLinkEnabledPreference,

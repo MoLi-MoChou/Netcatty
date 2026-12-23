@@ -109,9 +109,11 @@ const {
   redactPuttyCommandLinePasswords,
   redactSecureCrtCommandLinePasswords,
   isJmsDeepLinkUrl,
+  isSecureCrtSessionPathCandidate,
   isSshDeepLinkUrl,
   isTelnetDeepLinkUrl,
   isXshellSessionPath,
+  parseSecureCrtSessionFile,
   parseXshellSessionFile,
   reportInvalidXshellSessionFile,
   readJmsDeepLinkEnabledPreference,
@@ -1309,6 +1311,25 @@ if (!gotLock) {
       });
       return;
     }
+    if (isSecureCrtSessionPathCandidate(filePath)) {
+      const parsedSessions = parseSecureCrtSessionFile(filePath);
+      if (parsedSessions.length > 0) {
+        for (const parsedSession of parsedSessions) {
+          if (parsedSession.protocol === "telnet") {
+            queueTelnetDeepLink(parsedSession.url, {
+              viaCommandLine: true,
+              tabName: parsedSession.tabName,
+            });
+          } else {
+            queueSshDeepLink(parsedSession.url, {
+              viaCommandLine: true,
+              tabName: parsedSession.tabName,
+            });
+          }
+        }
+        return;
+      }
+    }
     queueOpenTerminalPath(filePath);
   });
 
@@ -1324,7 +1345,7 @@ if (!gotLock) {
     const baseDirectory = typeof workingDirectory === "string" ? workingDirectory : undefined;
     const jmsDeepLinkUrls = collectJmsDeepLinkUrls(secondInstanceArgv);
     // Scheme URLs follow the ssh:// protocol-client preference; PuTTY-style
-    // CLI args and .xsh session files always queue (viaCommandLine).
+    // CLI args and .xsh/SecureCRT session files always queue (viaCommandLine).
     const deepLinkQueueItems = collectSshDeepLinkQueueItems(secondInstanceArgv, {
       includeSchemeUrls: sshDeepLinkEnabled,
       baseDirectory,
@@ -1344,15 +1365,12 @@ if (!gotLock) {
       }
       return;
     }
-    if (deepLinkQueueItems.telnet.length > 0) {
-      deepLinkQueueItems.telnet.forEach((item) => {
-        queueTelnetDeepLink(item.rawUrl, { viaCommandLine: item.viaCommandLine, tabName: item.tabName });
-      });
-      return;
-    }
-    if (deepLinkQueueItems.ssh.length > 0) {
+    if (deepLinkQueueItems.telnet.length > 0 || deepLinkQueueItems.ssh.length > 0) {
       deepLinkQueueItems.ssh.forEach((item) => {
         queueSshDeepLink(item.rawUrl, { viaCommandLine: item.viaCommandLine, tabName: item.tabName });
+      });
+      deepLinkQueueItems.telnet.forEach((item) => {
+        queueTelnetDeepLink(item.rawUrl, { viaCommandLine: item.viaCommandLine, tabName: item.tabName });
       });
       return;
     }
